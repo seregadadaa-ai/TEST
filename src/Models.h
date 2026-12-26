@@ -13,6 +13,7 @@ struct TrackItem {
     std::string title;
     std::string artist;
     std::string album;
+    std::string genre;
     std::string coverPath;
     std::string qualityText;
     std::string sizeText;

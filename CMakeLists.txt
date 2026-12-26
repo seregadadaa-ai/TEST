@@ -69,6 +69,8 @@ add_executable(MusicPlayer WIN32
     src/Library.cpp
     src/UI.h
     src/UI.cpp
+    src/ArtistPage.h
+    src/ArtistPage.cpp
     src/Models.h
     ${IMGUI_SOURCES}
 )

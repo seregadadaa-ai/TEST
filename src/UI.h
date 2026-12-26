@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ArtistPage.h"
 #include "Models.h"
 
 #include <Windows.h>
@@ -105,6 +106,7 @@ private:
     std::string activeAlbumDisplayArtist_;
     std::string activeArtistLower_;
     std::string activeArtistDisplayName_;
+    ArtistPage artistPage_;
 
     std::string searchText_;
     std::string searchLower_;

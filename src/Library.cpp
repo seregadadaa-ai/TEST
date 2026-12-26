@@ -10,6 +10,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <unordered_map>
@@ -206,12 +207,54 @@ struct ParsedTags {
     std::string artist;
     std::string albumArtist;
     std::string album;
+    std::string genre;
     int year = 0;
     int sampleRate = 0;
     int bitsPerSample = 0;
     double flacDurationSeconds = 0.0;
     std::vector<unsigned char> coverBytes;
 };
+
+const char* LookupId3v1Genre(unsigned char code) {
+    static const char* kGenres[] = {
+        "Blues","Classic Rock","Country","Dance","Disco","Funk","Grunge","Hip-Hop","Jazz","Metal",
+        "New Age","Oldies","Other","Pop","R&B","Rap","Reggae","Rock","Techno","Industrial",
+        "Alternative","Ska","Death Metal","Pranks","Soundtrack","Euro-Techno","Ambient","Trip-Hop","Vocal","Jazz+Funk",
+        "Fusion","Trance","Classical","Instrumental","Acid","House","Game","Sound Clip","Gospel","Noise",
+        "Alt. Rock","Bass","Soul","Punk","Space","Meditative","Instrumental Pop","Instrumental Rock","Ethnic","Gothic",
+        "Darkwave","Techno-Industrial","Electronic","Pop-Folk","Eurodance","Dream","Southern Rock","Comedy","Cult","Gangsta",
+        "Top 40","Christian Rap","Pop/Funk","Jungle","Native American","Cabaret","New Wave","Psychedelic","Rave","Showtunes",
+        "Trailer","Lo-Fi","Tribal","Acid Punk","Acid Jazz","Polka","Retro","Musical","Rock & Roll","Hard Rock"
+    };
+    if (code < (sizeof(kGenres) / sizeof(kGenres[0]))) {
+        return kGenres[code];
+    }
+    return "";
+}
+
+std::string CleanId3Genre(const std::string& raw) {
+    std::string s = TextUtil::Trim(raw);
+    if (s.empty()) return {};
+    if (s.front() == '(') {
+        const size_t closePos = s.find(')');
+        if (closePos != std::string::npos && closePos > 1) {
+            const std::string inside = s.substr(1, closePos - 1);
+            bool allDigits = true;
+            for (char ch : inside) {
+                if (!std::isdigit(static_cast<unsigned char>(ch))) { allDigits = false; break; }
+            }
+            if (allDigits) {
+                const std::string rest = TextUtil::Trim(s.substr(closePos + 1));
+                if (!rest.empty()) return rest;
+                const int code = std::atoi(inside.c_str());
+                if (code >= 0 && code < 255) {
+                    return LookupId3v1Genre(static_cast<unsigned char>(code));
+                }
+            }
+        }
+    }
+    return s;
+}
 
 void ParseApicFrame(const unsigned char* data, size_t len, bool isId3v22, std::vector<unsigned char>& outCover) {
     if (!data || len < 6 || !outCover.empty()) return;
@@ -303,6 +346,8 @@ void ParseId3Tags(FILE* f, uint64_t fileSize, ParsedTags& tags) {
                         if (tags.albumArtist.empty()) tags.albumArtist = DecodeId3Text(fdata, frameSize);
                     } else if (id == "TALB" || id == "TAL") {
                         if (tags.album.empty()) tags.album = DecodeId3Text(fdata, frameSize);
+                    } else if (id == "TCON" || id == "TCO") {
+                        if (tags.genre.empty()) tags.genre = CleanId3Genre(DecodeId3Text(fdata, frameSize));
                     } else if (id == "TYER" || id == "TDRC" || id == "TYE") {
                         if (tags.year == 0) tags.year = ParseYearString(DecodeId3Text(fdata, frameSize));
                     } else if (id == "APIC" || id == "PIC") {
@@ -316,7 +361,7 @@ void ParseId3Tags(FILE* f, uint64_t fileSize, ParsedTags& tags) {
     }
 
     // ID3v1 fallback at EOF (128 bytes)
-    if (fileSize >= 128 && (tags.title.empty() || tags.artist.empty() || tags.album.empty())) {
+    if (fileSize >= 128 && (tags.title.empty() || tags.artist.empty() || tags.album.empty() || tags.genre.empty())) {
         if (std::fseek(f, -128, SEEK_END) == 0) {
             unsigned char v1[128];
             if (std::fread(v1, 1, 128, f) == 128 &&
@@ -325,6 +370,7 @@ void ParseId3Tags(FILE* f, uint64_t fileSize, ParsedTags& tags) {
                 if (tags.artist.empty()) tags.artist = DecodeSingleByteTag(v1 + 33, 30);
                 if (tags.album.empty()) tags.album = DecodeSingleByteTag(v1 + 63, 30);
                 if (tags.year == 0) tags.year = ParseYearString(DecodeSingleByteTag(v1 + 93, 4));
+                if (tags.genre.empty() && v1[127] != 0xFF) tags.genre = LookupId3v1Genre(v1[127]);
             }
         }
     }
@@ -390,6 +436,7 @@ void ParseFlacMetadata(FILE* f, ParsedTags& tags) {
                             else if (key == "ARTIST" && tags.artist.empty()) tags.artist = val;
                             else if (key == "ALBUMARTIST" && tags.albumArtist.empty()) tags.albumArtist = val;
                             else if (key == "ALBUM" && tags.album.empty()) tags.album = val;
+                            else if (key == "GENRE" && tags.genre.empty()) tags.genre = val;
                             else if ((key == "DATE" || key == "YEAR") && tags.year == 0) tags.year = ParseYearString(val);
                         }
                     }
@@ -556,6 +603,7 @@ void Library::LoadIndex() {
         t.title = j.value("title", "");
         t.artist = j.value("artist", "");
         t.album = j.value("album", "");
+        t.genre = j.value("genre", "");
         t.coverPath = j.value("coverPath", "");
         t.qualityText = j.value("qualityText", "");
         t.fileSizeBytes = j.value("fileSizeBytes", uint64_t{ 0 });
@@ -592,6 +640,7 @@ void Library::SaveIndex() {
             { "title", t.title },
             { "artist", t.artist },
             { "album", t.album },
+            { "genre", t.genre },
             { "coverPath", t.coverPath },
             { "qualityText", t.qualityText },
             { "fileSizeBytes", t.fileSizeBytes },
@@ -739,6 +788,7 @@ TrackItem Library::ParseTrackFile(const std::wstring& filePathWide, uint64_t fil
     t.title = TextUtil::Trim(tags.title);
     t.artist = TextUtil::Trim(tags.artist.empty() ? tags.albumArtist : tags.artist);
     t.album = TextUtil::Trim(tags.album);
+    t.genre = TextUtil::Trim(tags.genre);
     t.year = tags.year;
 
     // Filename & parent folder fallbacks when tags are incomplete

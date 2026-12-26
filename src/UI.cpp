@@ -310,6 +310,9 @@ void MusicPlayerUI::SyncLibraryIfNeeded() {
     allAlbums_ = Library::BuildAlbums(allTracks_);
     RebuildLookupMap();
     RebuildFilteredTracks();
+    if (artistPage_.IsOpen()) {
+        artistPage_.Open(artistPage_.GetArtistName(), allTracks_);
+    }
 }
 
 void MusicPlayerUI::RebuildLookupMap() {
@@ -438,10 +441,9 @@ void MusicPlayerUI::NavigateToAlbum(const std::string& albumTitle, const std::st
 
 void MusicPlayerUI::NavigateToArtist(const std::string& artistName) {
     activeArtistDisplayName_ = artistName;
-    NavEntry e;
-    e.tab = ActiveTab::ArtistDetail;
-    e.artistLower = TextUtil::ToLowerUtf8(artistName);
-    NavigateTo(e);
+    activeArtistLower_ = TextUtil::ToLowerUtf8(artistName);
+    artistPage_.Open(artistName, allTracks_);
+    activeTab_ = ActiveTab::ArtistDetail;
 }
 
 void MusicPlayerUI::NavigateBack() {
@@ -493,9 +495,12 @@ void MusicPlayerUI::PlayPrev() {
 }
 
 void MusicPlayerUI::PlayNext() {
-    if (!queuePaths_.empty()) {
+    while (!queuePaths_.empty()) {
         const std::string nextPath = queuePaths_.front();
         queuePaths_.erase(queuePaths_.begin());
+        if (artistPage_.IsTrackSkipped(nextPath) && !queuePaths_.empty()) {
+            continue;
+        }
         if (audio_.PlayFile(nextPath)) {
             currentPlayingPath_ = nextPath;
             return;
@@ -504,9 +509,19 @@ void MusicPlayerUI::PlayNext() {
     if (playbackContextPaths_.empty()) return;
 
     auto it = std::find(playbackContextPaths_.begin(), playbackContextPaths_.end(), currentPlayingPath_);
-    size_t nextIdx = (it == playbackContextPaths_.end()) ? 0 : static_cast<size_t>((it - playbackContextPaths_.begin() + 1) % playbackContextPaths_.size());
-    if (audio_.PlayFile(playbackContextPaths_[nextIdx])) {
-        currentPlayingPath_ = playbackContextPaths_[nextIdx];
+    const size_t total = playbackContextPaths_.size();
+    size_t startIdx = (it == playbackContextPaths_.end()) ? 0 : static_cast<size_t>((it - playbackContextPaths_.begin() + 1) % total);
+
+    for (size_t step = 0; step < total; ++step) {
+        const size_t candidateIdx = (startIdx + step) % total;
+        const std::string& candidate = playbackContextPaths_[candidateIdx];
+        if (artistPage_.IsTrackSkipped(candidate) && step + 1 < total) {
+            continue;
+        }
+        if (audio_.PlayFile(candidate)) {
+            currentPlayingPath_ = candidate;
+            return;
+        }
     }
 }
 
@@ -1000,8 +1015,19 @@ void MusicPlayerUI::RenderTrackTable(const char* tableId, const std::vector<size
             if (showArtist) {
                 ImGui::TableSetColumnIndex(col++);
                 const ImVec2 p = ImGui::GetCursorScreenPos();
+                const float cellMaxW = std::max(24.0f, ImGui::GetContentRegionAvail().x - 6.0f);
                 ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + colTextOffsetY));
-                DrawTruncatedText(track.artist.c_str(), ImGui::GetContentRegionAvail().x - 6.0f, ToCol32(ColTextSecond), fontBody_, 14.5f);
+                if (ImGui::InvisibleButton("##ArtistCellClick", ImVec2(cellMaxW, ImGui::GetFontSize() + 4.0f))) {
+                    NavigateToArtist(track.artist);
+                }
+                const bool artistHover = ImGui::IsItemHovered();
+                if (artistHover) {
+                    ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                }
+                RenderTrackContextMenu(track, indices, trackIdx);
+                ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + colTextOffsetY));
+                DrawTruncatedText(track.artist.c_str(), cellMaxW,
+                    ToCol32(artistHover ? ColAccentHover : ColTextSecond), fontBody_, 14.5f);
             }
 
             if (showAlbum) {
@@ -1051,7 +1077,7 @@ void MusicPlayerUI::RenderTrackContextMenu(const TrackItem& track, const std::ve
             PlayTrackByIndex(trackIndex, &contextList);
         }
         ImGui::Separator();
-        if (ImGui::MenuItem(u8"Перейти к исполнителю")) {
+        if (ImGui::MenuItem(u8"Перейти на страницу исполнителя")) {
             NavigateToArtist(track.artist);
         }
         if (ImGui::MenuItem(u8"Перейти к альбому")) {
@@ -1273,91 +1299,45 @@ void MusicPlayerUI::RenderAlbumDetailTab() {
 }
 
 void MusicPlayerUI::RenderArtistDetailTab() {
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 14.0f));
-    ImGui::BeginChild("##ArtistDetailInner", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None);
-    ImGui::PopStyleVar();
+    ArtistPageFonts fonts;
+    fonts.body = fontBody_;
+    fonts.bold = fontBold_;
+    fonts.header = fontHeader_;
+    fonts.small = fontSmall_;
 
-    const float availW = ImGui::GetContentRegionAvail().x;
-    const float availH = ImGui::GetContentRegionAvail().y;
+    ArtistPageCallbacks callbacks;
+    callbacks.onBack = [this]() {
+        activeTab_ = ActiveTab::Tracks;
+    };
+    callbacks.onPlayTrack = [this](const std::string& filePath, const std::vector<std::string>& contextPaths) {
+        playbackContextPaths_ = contextPaths;
+        if (audio_.PlayFile(filePath)) {
+            currentPlayingPath_ = filePath;
+            isSeeking_ = false;
+        }
+    };
+    callbacks.onPlayAll = [this](const std::vector<std::string>& allArtistPaths) {
+        if (allArtistPaths.empty()) return;
+        playbackContextPaths_ = allArtistPaths;
+        queuePaths_.clear();
+        for (size_t i = 1; i < allArtistPaths.size(); ++i) {
+            queuePaths_.push_back(allArtistPaths[i]);
+        }
+        if (audio_.PlayFile(allArtistPaths.front())) {
+            currentPlayingPath_ = allArtistPaths.front();
+            isSeeking_ = false;
+        }
+    };
+    callbacks.onEnqueueAll = [this](const std::vector<std::string>& allArtistPaths) {
+        for (const auto& p : allArtistPaths) {
+            queuePaths_.push_back(p);
+        }
+    };
+    callbacks.onSkipCurrent = [this]() {
+        PlayNext();
+    };
 
-    ImGui::SetCursorPos(ImVec2(18.0f, 12.0f));
-    ImGui::PushStyleColor(ImGuiCol_Button, ColBgCard);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ColBgCardHover);
-    if (ImGui::Button(u8"   Назад", ImVec2(92.0f, 30.0f))) {
-        NavigateBack();
-        ImGui::EndChild();
-        return;
-    }
-    ImGui::PopStyleColor(2);
-    DrawIconBack(ImGui::GetWindowDrawList(), ImVec2(ImGui::GetWindowPos().x + 34.0f, ImGui::GetWindowPos().y + 27.0f), 6.0f, ToCol32(ColTextPrimary));
-
-    double totalDur = 0.0;
-    for (size_t idx : detailTrackIndices_) totalDur += allTracks_[idx].durationSeconds;
-
-    ImGui::SetCursorPos(ImVec2(18.0f, 54.0f));
-    ImGui::PushFont(fontSmall_);
-    ImGui::TextColored(ColTextMuted, u8"ИСПОЛНИТЕЛЬ");
-    ImGui::PopFont();
-
-    ImGui::SetCursorPos(ImVec2(18.0f, 74.0f));
-    ImGui::PushFont(fontHeader_);
-    ImGui::TextColored(ColTextPrimary, "%s", activeArtistDisplayName_.c_str());
-    ImGui::PopFont();
-
-    const std::string stats = TextUtil::FormatAlbumCountRu(detailArtistAlbums_.size()) + u8"  •  " +
-                              TextUtil::FormatTrackCountRu(detailTrackIndices_.size()) + u8"  •  " +
-                              TextUtil::FormatLongDurationRu(totalDur);
-    ImGui::SetCursorPos(ImVec2(18.0f, 108.0f));
-    ImGui::PushFont(fontSmall_);
-    ImGui::TextColored(ColTextSecond, "%s", stats.c_str());
-    ImGui::PopFont();
-
-    ImGui::SetCursorPos(ImVec2(18.0f, 134.0f));
-    ImGui::PushStyleColor(ImGuiCol_Button, ColAccent);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ColAccentHover);
-    ImGui::PushFont(fontBold_);
-    if (ImGui::Button(u8"Слушать всё", ImVec2(140.0f, 34.0f))) {
-        PlayArtistImmediately(activeArtistLower_);
-    }
-    ImGui::PopFont();
-    ImGui::PopStyleColor(2);
-
-    ImGui::SameLine(0.0f, 10.0f);
-    ImGui::PushStyleColor(ImGuiCol_Button, ColBgCard);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ColBgCardHover);
-    if (ImGui::Button(u8"В очередь", ImVec2(116.0f, 34.0f))) {
-        EnqueueArtist(activeArtistLower_);
-    }
-    ImGui::PopStyleColor(2);
-
-    float y = 186.0f;
-    if (!detailArtistAlbums_.empty()) {
-        ImGui::SetCursorPos(ImVec2(18.0f, y));
-        ImGui::PushFont(fontBold_);
-        ImGui::TextColored(ColTextPrimary, u8"Альбомы");
-        ImGui::PopFont();
-        y += 26.0f;
-
-        const float gridH = std::min(265.0f, std::max(180.0f, availH * 0.36f));
-        ImGui::SetCursorPos(ImVec2(18.0f, y));
-        ImGui::BeginChild("##ArtistAlbumsSub", ImVec2(availW - 36.0f, gridH), ImGuiChildFlags_None);
-        RenderAlbumCardGrid("ArtistAlbumsGrid", detailArtistAlbums_, 150.0f);
-        ImGui::EndChild();
-        y += gridH + 14.0f;
-    }
-
-    ImGui::SetCursorPos(ImVec2(18.0f, y));
-    ImGui::PushFont(fontBold_);
-    ImGui::TextColored(ColTextPrimary, u8"Все треки");
-    ImGui::PopFont();
-    y += 26.0f;
-
-    ImGui::SetCursorPos(ImVec2(12.0f, y));
-    ImGui::BeginChild("##ArtistTracksSub", ImVec2(availW - 24.0f, std::max(160.0f, availH - y - 8.0f)), ImGuiChildFlags_None);
-    RenderTrackTable("ArtistTracksTable", detailTrackIndices_, false, true);
-    ImGui::EndChild();
-
-    ImGui::EndChild();
+    artistPage_.Render(textures_, currentPlayingPath_, fonts, callbacks);
 }
 
 void MusicPlayerUI::RenderQueueSidebar(float width, float height) {
