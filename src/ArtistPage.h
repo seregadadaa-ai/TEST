@@ -15,7 +15,7 @@ struct ArtistPageFonts {
     ImFont* body = nullptr;
     ImFont* bold = nullptr;
     ImFont* header = nullptr;
-    ImFont* small = nullptr;
+    ImFont* caption = nullptr;
 };
 
 struct ArtistPageCallbacks {
