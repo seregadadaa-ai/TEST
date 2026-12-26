@@ -1303,7 +1303,7 @@ void MusicPlayerUI::RenderArtistDetailTab() {
     fonts.body = fontBody_;
     fonts.bold = fontBold_;
     fonts.header = fontHeader_;
-    fonts.small = fontSmall_;
+    fonts.smallFont = fontSmall_;
 
     ArtistPageCallbacks callbacks;
     callbacks.onBack = [this]() {

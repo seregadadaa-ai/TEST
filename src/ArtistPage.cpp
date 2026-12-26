@@ -271,7 +271,7 @@ void ArtistPage::Render(
     ImFont* fBody   = fonts.body ? fonts.body : ImGui::GetFont();
     ImFont* fBold   = fonts.bold ? fonts.bold : fBody;
     ImFont* fHeader = fonts.header ? fonts.header : fBold;
-    ImFont* fSmall  = fonts.small ? fonts.small : fBody;
+    ImFont* fSmall  = fonts.smallFont ? fonts.smallFont : fBody;
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ColBgMain);
