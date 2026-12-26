@@ -41,7 +41,7 @@ inline ImU32 ToCol32(const ImVec4& c) {
 }
 
 inline ImTextureID SrvToImTex(ID3D11ShaderResourceView* srv) {
-    return reinterpret_cast<ImTextureID>(static_cast<intptr_t>(reinterpret_cast<uintptr_t>(srv)));
+    return static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(srv));
 }
 
 struct AlbumDragPayload {
