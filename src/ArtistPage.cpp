@@ -548,9 +548,9 @@ void ArtistPage::Render(
         ImDrawList* cdl = ImGui::GetWindowDrawList();
         const ImVec2 winPos = ImGui::GetWindowPos();
 
-        const float showcaseH = 228.0f;
+        const float showcaseH = 238.0f;
         const float cx = winPos.x + centerW * 0.5f;
-        const float midY = winPos.y + 101.0f;
+        const float midY = winPos.y + 98.0f;
 
         // Collect all albums within carousel visibility window and sort back-to-front by |offset|
         struct CarouselCard {
@@ -616,39 +616,38 @@ void ArtistPage::Render(
                 drawX, drawY, sz, absOff < 0.5f ? 8.0f : 7.0f, tint, brd, absOff < 0.5f ? 1.3f : 1.0f);
         }
 
-        // Clickable left / right zones to smoothly step prev / next album
+        // Clickable left / right zones strictly outside the central cover (no hover tooltips)
         if (nAlb >= 2) {
-            const float sideZoneW = 100.0f;
             const float centerHalf = 77.0f;
-            ImGui::SetCursorScreenPos(ImVec2(cx - centerHalf - sideZoneW, midY - 62.0f));
-            if (ImGui::InvisibleButton("##CarouselPrev", ImVec2(sideZoneW, 124.0f))) {
-                SelectAlbum(selectedAlbumIdx_ - 1);
-            }
-            if (ImGui::IsItemHovered()) {
-                const int pIdx = ((selectedAlbumIdx_ - 1) + nAlb) % nAlb;
-                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-                ImGui::SetTooltip("%s", albums_[static_cast<size_t>(pIdx)].title.c_str());
-            }
+            const float availSide = std::max(0.0f, centerW * 0.5f - centerHalf - 10.0f);
+            const float sideZoneW = std::min(100.0f, availSide);
+            if (sideZoneW >= 24.0f) {
+                ImGui::SetCursorScreenPos(ImVec2(cx - centerHalf - sideZoneW, midY - 62.0f));
+                if (ImGui::InvisibleButton("##CarouselPrev", ImVec2(sideZoneW, 124.0f))) {
+                    SelectAlbum(selectedAlbumIdx_ - 1);
+                }
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                }
 
-            ImGui::SetCursorScreenPos(ImVec2(cx + centerHalf, midY - 62.0f));
-            if (ImGui::InvisibleButton("##CarouselNext", ImVec2(sideZoneW, 124.0f))) {
-                SelectAlbum(selectedAlbumIdx_ + 1);
-            }
-            if (ImGui::IsItemHovered()) {
-                const int nxIdx = (selectedAlbumIdx_ + 1) % nAlb;
-                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-                ImGui::SetTooltip("%s", albums_[static_cast<size_t>(nxIdx)].title.c_str());
+                ImGui::SetCursorScreenPos(ImVec2(cx + centerHalf, midY - 62.0f));
+                if (ImGui::InvisibleButton("##CarouselNext", ImVec2(sideZoneW, 124.0f))) {
+                    SelectAlbum(selectedAlbumIdx_ + 1);
+                }
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                }
             }
         }
 
-        // Centered selected album title below center cover
-        ImGui::PushFont(fBold);
-        const ImVec2 titleSz = ImGui::CalcTextSize(activeAlb.title.c_str());
-        const float maxTitleW = centerW - 36.0f;
+        // Centered selected album title locked strictly below the max 154px central cover
+        constexpr float kTitleFontSize = 16.5f;
+        const float maxTitleW = std::max(80.0f, centerW - 36.0f);
+        const ImVec2 titleSz = fBold->CalcTextSizeA(kTitleFontSize, 10000.0f, 0.0f, activeAlb.title.c_str());
         const float titleDrawX = winPos.x + (centerW - std::min(titleSz.x, maxTitleW)) * 0.5f;
-        AddClippedText(cdl, fBold, 16.5f, ImVec2(titleDrawX, midY + 88.0f),
+        const float titleDrawY = winPos.y + 190.0f;
+        AddClippedText(cdl, fBold, kTitleFontSize, ImVec2(titleDrawX, titleDrawY),
             maxTitleW, ToU32(ColTextPrimary), activeAlb.title.c_str());
-        ImGui::PopFont();
 
         cdl->AddLine(
             ImVec2(winPos.x + 14.0f, winPos.y + showcaseH - 6.0f),
@@ -754,7 +753,7 @@ void ArtistPage::Render(
             ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
             ImGui::PushFont(fSmall);
-            if (ImGui::Button("Skip", ImVec2(skipW, skipH))) {
+            if (ImGui::Button("Skip##track_skip", ImVec2(skipW, skipH))) {
                 if (callbacks.onToggleSkip) {
                     callbacks.onToggleSkip(tr.filePath, !isSkipped);
                 }

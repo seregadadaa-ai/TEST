@@ -26,6 +26,7 @@ public:
     void Shutdown();
 
     bool PlayFile(const std::string& utf8Path);
+    bool RestartCurrent();
     void TogglePlayPause();
     void Pause();
     void Resume();

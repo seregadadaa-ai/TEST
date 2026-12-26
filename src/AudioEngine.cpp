@@ -96,6 +96,28 @@ bool AudioEngine::PlayFile(const std::string& utf8Path) {
     return true;
 }
 
+bool AudioEngine::RestartCurrent() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!initialized_ || !hasSound_ || !sound_) {
+        return false;
+    }
+
+    suppressEndedCheck_ = true;
+    ma_sound_stop(sound_);
+    if (ma_sound_seek_to_pcm_frame(sound_, 0) != MA_SUCCESS) {
+        suppressEndedCheck_ = false;
+        return false;
+    }
+    if (ma_sound_start(sound_) != MA_SUCCESS) {
+        suppressEndedCheck_ = false;
+        return false;
+    }
+
+    isPlaying_ = true;
+    suppressEndedCheck_ = false;
+    return true;
+}
+
 void AudioEngine::TogglePlayPause() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!hasSound_ || !sound_) return;

@@ -6,6 +6,7 @@
 #include <Windows.h>
 
 #include <cstdint>
+#include <random>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -43,6 +44,7 @@ private:
     void RenderTopBar(float width);
     void RenderQueueSidebar(float width, float height);
     void RenderBottomBar(float width, float height);
+    void RenderRepeatCountModal();
 
     void RenderTracksTab();
     void RenderAlbumsTab();
@@ -123,6 +125,15 @@ private:
     std::vector<std::string> queuePaths_;
     std::vector<std::string> playbackContextPaths_;
     std::string currentPlayingPath_;
+
+    // Playback repeat & order modes
+    bool repeatOffActive_ = true;
+    int repeatRemaining_ = 0;
+    int repeatEditValue_ = 0;
+    bool openRepeatModalRequested_ = false;
+    bool focusRepeatInput_ = false;
+    bool shuffleEnabled_ = false;
+    std::mt19937 rng_;
 
     // Seek & volume guards
     bool isSeeking_ = false;
