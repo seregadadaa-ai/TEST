@@ -610,6 +610,7 @@ void Library::LoadIndex() {
         t.durationSeconds = j.value("durationSeconds", 0.0);
         t.year = j.value("year", 0);
         t.isSkipped = j.value("isSkipped", false);
+        t.rating = std::clamp(j.value("rating", 0), 0, 10);
         PopulateDerivedFields(t);
         loaded.push_back(std::move(t));
     }
@@ -647,7 +648,8 @@ void Library::SaveIndex() {
             { "fileSizeBytes", t.fileSizeBytes },
             { "durationSeconds", t.durationSeconds },
             { "year", t.year },
-            { "isSkipped", t.isSkipped }
+            { "isSkipped", t.isSkipped },
+            { "rating", t.rating }
         });
     }
 
@@ -728,6 +730,25 @@ bool Library::SetTrackSkipped(const std::string& utf8FilePath, bool skipped) {
         for (auto& t : tracks_) {
             if (t.filePath == utf8FilePath) {
                 t.isSkipped = skipped;
+                updated = true;
+                break;
+            }
+        }
+    }
+    if (updated) {
+        SaveIndex();
+    }
+    return updated;
+}
+
+bool Library::SetTrackRating(const std::string& utf8FilePath, int rating) {
+    const int clamped = std::clamp(rating, 0, 10);
+    bool updated = false;
+    {
+        std::lock_guard<std::mutex> lock(dataMutex_);
+        for (auto& t : tracks_) {
+            if (t.filePath == utf8FilePath) {
+                t.rating = clamped;
                 updated = true;
                 break;
             }
@@ -938,6 +959,12 @@ void Library::ScanWorker(std::wstring folderWide) {
             } else {
                 parsed.coverPath = cit->second;
             }
+        }
+
+        // Preserve existing user metadata (isSkipped & rating) when a track is re-parsed on rescan.
+        if (it != existingMap.end()) {
+            parsed.isSkipped = it->second.isSkipped;
+            parsed.rating = it->second.rating;
         }
 
         existingMap[utf8Path] = std::move(parsed);

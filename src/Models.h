@@ -25,6 +25,7 @@ struct TrackItem {
     double durationSeconds = 0.0;
     int year = 0;
     bool isSkipped = false;
+    int rating = 0;
 };
 
 struct AlbumItem {

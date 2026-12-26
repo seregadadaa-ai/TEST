@@ -71,6 +71,8 @@ add_executable(MusicPlayer WIN32
     src/UI.cpp
     src/ArtistPage.h
     src/ArtistPage.cpp
+    src/ArtistPhotoService.h
+    src/ArtistPhotoService.cpp
     src/Models.h
     ${IMGUI_SOURCES}
 )
@@ -110,4 +112,5 @@ target_link_libraries(MusicPlayer PRIVATE
     shell32
     comdlg32
     uuid
+    winhttp
 )

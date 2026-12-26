@@ -6,11 +6,13 @@
 #include <Windows.h>
 
 #include <cstdint>
+#include <functional>
 #include <random>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
+class ArtistPhotoService;
 class AudioEngine;
 class Library;
 class TextureCache;
@@ -19,9 +21,14 @@ struct ImFont;
 
 class MusicPlayerUI {
 public:
-    MusicPlayerUI(AudioEngine& audio, Library& library, TextureCache& textures);
+    MusicPlayerUI(AudioEngine& audio, Library& library, TextureCache& textures, ArtistPhotoService& artistPhotos);
 
     void Init(HWND hwnd);
+    void SetWindowCallbacks(
+        std::function<void(bool enableMini)> onToggleMiniMode,
+        std::function<void()> onResetMiniSize,
+        std::function<void()> onMinimizeWindow,
+        std::function<void()> onCloseWindow);
     void Render();
     void OnTrackEnded();
 
@@ -44,7 +51,9 @@ private:
     void RenderTopBar(float width);
     void RenderQueueSidebar(float width, float height);
     void RenderBottomBar(float width, float height);
+    void RenderMiniPlayer(float width, float height);
     void RenderRepeatCountModal();
+    void RenderRatingPopup();
 
     void RenderTracksTab();
     void RenderAlbumsTab();
@@ -71,6 +80,9 @@ private:
     void PlayArtistImmediately(const std::string& artistLower);
     void ToggleTrackSkipped(const std::string& utf8FilePath, bool newSkipped);
     bool IsTrackSkipped(const std::string& utf8FilePath) const;
+    void SetTrackRating(const std::string& utf8FilePath, int rating);
+    int GetTrackRating(const std::string& utf8FilePath) const;
+    void OpenRatingPopup(const std::string& utf8FilePath);
 
     std::string PickFolderDialog();
     void RevealInExplorer(const std::string& utf8FilePath);
@@ -80,6 +92,13 @@ private:
     AudioEngine& audio_;
     Library& library_;
     TextureCache& textures_;
+    ArtistPhotoService& artistPhotos_;
+
+    std::function<void(bool enableMini)> onToggleMiniMode_;
+    std::function<void()> onResetMiniSize_;
+    std::function<void()> onMinimizeWindow_;
+    std::function<void()> onCloseWindow_;
+    bool isMiniMode_ = false;
 
     ImFont* fontBody_ = nullptr;
     ImFont* fontBold_ = nullptr;
@@ -134,6 +153,10 @@ private:
     bool focusRepeatInput_ = false;
     bool shuffleEnabled_ = false;
     std::mt19937 rng_;
+
+    // Track rating popup
+    std::string ratingPopupTrackPath_;
+    bool openRatingPopupRequested_ = false;
 
     // Seek & volume guards
     bool isSeeking_ = false;

@@ -98,6 +98,33 @@ void DrawVectorBackArrow(ImDrawList* dl, ImVec2 center, float r, ImU32 color) {
     dl->AddLine(ImVec2(center.x - r * 0.72f, center.y), ImVec2(center.x - r * 0.14f, center.y + r * 0.56f), color, 1.7f);
 }
 
+ImVec4 RatingAccentColor(int rating) {
+    if (rating >= 8) return ImVec4(0.133f, 0.773f, 0.369f, 1.00f); // #22C55E green
+    if (rating >= 5) return ImVec4(0.961f, 0.620f, 0.043f, 1.00f); // #F59E0B amber/orange
+    if (rating >= 1) return ImVec4(0.937f, 0.267f, 0.267f, 1.00f); // #EF4444 red
+    return ColTextMuted;
+}
+
+void DrawVectorStar(ImDrawList* dl, ImVec2 center, float outerR, ImU32 color, bool filled) {
+    constexpr int kPts = 10;
+    ImVec2 pts[kPts];
+    const float innerR = outerR * 0.45f;
+    constexpr float kPi = 3.14159265358979f;
+    for (int i = 0; i < kPts; ++i) {
+        const float angle = -kPi * 0.5f + static_cast<float>(i) * (kPi / 5.0f);
+        const float rad = (i % 2 == 0) ? outerR : innerR;
+        pts[i] = ImVec2(center.x + std::cos(angle) * rad, center.y + std::sin(angle) * rad);
+    }
+    if (filled) {
+        // Fan triangles from center so concave star always rasterizes cleanly without convexity artifacts
+        for (int i = 0; i < kPts; ++i) {
+            dl->AddTriangleFilled(center, pts[i], pts[(i + 1) % kPts], color);
+        }
+    } else {
+        dl->AddPolyline(pts, kPts, color, ImDrawFlags_Closed, 1.35f);
+    }
+}
+
 void AddClippedText(ImDrawList* dl, ImFont* font, float fontSize, ImVec2 pos, float maxW, ImU32 color, const char* text) {
     if (!text || maxW <= 2.0f) return;
     const ImVec4 clip(pos.x, pos.y - 1.0f, pos.x + maxW, pos.y + fontSize + 5.0f);
@@ -152,7 +179,6 @@ void ArtistPage::Clear() {
     trackRowHoverAnim_.clear();
     selectedAlbumIdx_ = 0;
     visualAlbumIndex_ = 0.0f;
-    pendingScrollToSelected_ = false;
 }
 
 void ArtistPage::SelectAlbum(int newIdx) {
@@ -163,7 +189,6 @@ void ArtistPage::SelectAlbum(int newIdx) {
 
     selectedAlbumIdx_ = wrapped;
     trackRowHoverAnim_.assign(albums_[static_cast<size_t>(wrapped)].tracks.size(), 0.0f);
-    pendingScrollToSelected_ = true;
 }
 
 void ArtistPage::Open(const std::string& artistName, const std::vector<TrackItem>& allTracks) {
@@ -263,7 +288,6 @@ void ArtistPage::Open(const std::string& artistName, const std::vector<TrackItem
         }
     } else {
         visualAlbumIndex_ = 0.0f;
-        pendingScrollToSelected_ = true;
     }
 
     albumCardHoverAnim_.assign(albums_.size(), 0.0f);
@@ -323,6 +347,7 @@ void ArtistPage::DrawCover(
 void ArtistPage::Render(
     TextureCache& textures,
     const std::string& currentPlayingPath,
+    const std::string& artistPhotoOverridePath,
     const std::vector<TrackItem>& allTracks,
     const std::unordered_map<std::string, size_t>& pathToIndex,
     const ArtistPageFonts& fonts,
@@ -337,6 +362,14 @@ void ArtistPage::Render(
         auto it = pathToIndex.find(filePath);
         if (it != pathToIndex.end() && it->second < allTracks.size()) {
             return allTracks[it->second].isSkipped;
+        }
+        return fallback;
+    };
+
+    auto getRatingLive = [&](const std::string& filePath, int fallback) -> int {
+        auto it = pathToIndex.find(filePath);
+        if (it != pathToIndex.end() && it->second < allTracks.size()) {
+            return allTracks[it->second].rating;
         }
         return fallback;
     };
@@ -378,7 +411,8 @@ void ArtistPage::Render(
     const float avatarSize = 64.0f;
     const float avatarX = bPos.x + 20.0f;
     const float avatarY = bPos.y + (bannerH - avatarSize) * 0.5f;
-    DrawCover(textures, avatarCoverPath_, avatarX, avatarY, avatarSize, avatarSize * 0.5f,
+    const std::string& resolvedAvatar = !artistPhotoOverridePath.empty() ? artistPhotoOverridePath : avatarCoverPath_;
+    DrawCover(textures, resolvedAvatar, avatarX, avatarY, avatarSize, avatarSize * 0.5f,
         IM_COL32_WHITE, ToU32(ColBorderSoft), 1.5f);
 
     const float nameX = avatarX + avatarSize + 18.0f;
@@ -675,37 +709,28 @@ void ArtistPage::Render(
         }
 
         constexpr float kRowH = 38.0f;
-        if (pendingScrollToSelected_) {
-            if (rememberedTrackIdx >= 0) {
-                const float viewH = ImGui::GetWindowHeight();
-                targetScrollY_ = std::max(0.0f, rememberedTrackIdx * kRowH - viewH * 0.35f);
-            } else {
-                targetScrollY_ = 0.0f;
-            }
-            const float curScroll = ImGui::GetScrollY();
-            const float nextScroll = curScroll + (targetScrollY_ - curScroll) * std::min(1.0f, dt * 14.0f);
-            ImGui::SetScrollY(nextScroll);
-            if (std::fabs(targetScrollY_ - nextScroll) < 1.5f) {
-                ImGui::SetScrollY(targetScrollY_);
-                pendingScrollToSelected_ = false;
-            }
-        }
 
         for (int row = 0; row < static_cast<int>(currentAlb.tracks.size()); ++row) {
             const TrackItem& tr = currentAlb.tracks[static_cast<size_t>(row)];
             const bool isPlaying = (!currentPlayingPath.empty() && tr.filePath == currentPlayingPath);
             const bool isRemembered = (row == rememberedTrackIdx);
             const bool isSkipped = getIsSkippedLive(tr.filePath, tr.isSkipped);
+            const int rating = getRatingLive(tr.filePath, tr.rating);
 
             ImGui::PushID(row);
             const ImVec2 rMin = ImGui::GetCursorScreenPos();
             const float rW = std::max(120.0f, ImGui::GetContentRegionAvail().x - 4.0f);
             const float rH = 36.0f;
 
-            const float durW = 48.0f;
-            const float skipW = 48.0f;
+            const float starW = (rating > 0) ? 38.0f : 26.0f;
+            const float starH = 22.0f;
+            const float durW = 46.0f;
+            const float skipW = 46.0f;
             const float skipH = 22.0f;
-            const float skipX = rMin.x + rW - durW - skipW - 10.0f;
+            const float starX = rMin.x + rW - starW - 6.0f;
+            const float starY = rMin.y + (rH - starH) * 0.5f;
+            const float durRightX = starX - 8.0f;
+            const float skipX = durRightX - durW - skipW - 6.0f;
             const float skipY = rMin.y + (rH - skipH) * 0.5f;
 
             const float rowPlayW = std::max(60.0f, skipX - rMin.x - 6.0f);
@@ -758,20 +783,40 @@ void ArtistPage::Render(
                     callbacks.onToggleSkip(tr.filePath, !isSkipped);
                 }
             }
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip(isSkipped
-                    ? u8"Трек пропускается при автопереходе (нажмите, чтобы включить)"
-                    : u8"Пропускать трек при автопереходе и Next/Prev");
-            }
             ImGui::PopFont();
             ImGui::PopStyleVar(3);
             ImGui::PopStyleColor(5);
 
-            ImGui::PushFont(fSmall);
-            const float dTextW = ImGui::CalcTextSize(tr.durationText.c_str()).x;
-            AddClippedText(tdl, fSmall, 13.0f, ImVec2(rMin.x + rW - dTextW - 10.0f, rMin.y + 11.0f),
+            // Duration
+            const float dTextW = fSmall->CalcTextSizeA(13.0f, 100.0f, 0.0f, tr.durationText.c_str()).x;
+            AddClippedText(tdl, fSmall, 13.0f, ImVec2(durRightX - dTextW, rMin.y + 11.0f),
                 durW, ToU32(ColTextSecond), tr.durationText.c_str());
-            ImGui::PopFont();
+
+            // Star rating button
+            ImGui::SetCursorScreenPos(ImVec2(starX, starY));
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ColBgCardHover);
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ColBgCardSel);
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+            if (ImGui::Button("##RateStar", ImVec2(starW, starH))) {
+                if (callbacks.onOpenRating) {
+                    callbacks.onOpenRating(tr.filePath);
+                }
+            }
+            const bool starHov = ImGui::IsItemHovered();
+            ImGui::PopStyleVar();
+            ImGui::PopStyleColor(3);
+
+            const ImVec4 rCol = (rating > 0) ? RatingAccentColor(rating) : (starHov ? ColTextPrimary : ColTextMuted);
+            if (rating > 0) {
+                DrawVectorStar(tdl, ImVec2(starX + 11.0f, starY + starH * 0.5f), 5.6f, ToU32(rCol), true);
+                char rBuf[8];
+                std::snprintf(rBuf, sizeof(rBuf), "%d", rating);
+                const ImVec2 rSz = fSmall->CalcTextSizeA(12.0f, 40.0f, 0.0f, rBuf);
+                tdl->AddText(fSmall, 12.0f, ImVec2(starX + 20.0f, starY + (starH - rSz.y) * 0.5f), ToU32(rCol), rBuf);
+            } else {
+                DrawVectorStar(tdl, ImVec2(starX + starW * 0.5f, starY + starH * 0.5f), 5.8f, ToU32(rCol), false);
+            }
 
             ImGui::SetCursorScreenPos(ImVec2(rMin.x, rMin.y + kRowH));
             ImGui::Dummy(ImVec2(0.0f, 0.0f));

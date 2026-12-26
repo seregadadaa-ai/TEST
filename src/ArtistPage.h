@@ -24,6 +24,7 @@ struct ArtistPageCallbacks {
     std::function<void(const std::vector<std::string>& allArtistPaths)> onPlayAll;
     std::function<void(const std::vector<std::string>& allArtistPaths)> onEnqueueAll;
     std::function<void(const std::string& filePath, bool newSkipped)> onToggleSkip;
+    std::function<void(const std::string& filePath)> onOpenRating;
 };
 
 class ArtistPage {
@@ -35,6 +36,7 @@ public:
     void Render(
         TextureCache& textures,
         const std::string& currentPlayingPath,
+        const std::string& artistPhotoOverridePath,
         const std::vector<TrackItem>& allTracks,
         const std::unordered_map<std::string, size_t>& pathToIndex,
         const ArtistPageFonts& fonts,
@@ -85,8 +87,6 @@ private:
     std::vector<float> albumCardHoverAnim_;
     std::vector<float> trackRowHoverAnim_;
 
-    // Remembered last selected track per album (key = album titleLower)
+    // Remembered last selected track per album (key = album titleLower) — highlight only, no auto-scroll
     std::unordered_map<std::string, int> lastSelectedTrackByAlbum_;
-    bool pendingScrollToSelected_ = false;
-    float targetScrollY_ = 0.0f;
 };
