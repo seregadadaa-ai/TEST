@@ -609,6 +609,7 @@ void Library::LoadIndex() {
         t.fileSizeBytes = j.value("fileSizeBytes", uint64_t{ 0 });
         t.durationSeconds = j.value("durationSeconds", 0.0);
         t.year = j.value("year", 0);
+        t.isSkipped = j.value("isSkipped", false);
         PopulateDerivedFields(t);
         loaded.push_back(std::move(t));
     }
@@ -645,7 +646,8 @@ void Library::SaveIndex() {
             { "qualityText", t.qualityText },
             { "fileSizeBytes", t.fileSizeBytes },
             { "durationSeconds", t.durationSeconds },
-            { "year", t.year }
+            { "year", t.year },
+            { "isSkipped", t.isSkipped }
         });
     }
 
@@ -717,6 +719,24 @@ bool Library::RemoveTrack(const std::string& utf8FilePath) {
         SaveIndex();
     }
     return removed;
+}
+
+bool Library::SetTrackSkipped(const std::string& utf8FilePath, bool skipped) {
+    bool updated = false;
+    {
+        std::lock_guard<std::mutex> lock(dataMutex_);
+        for (auto& t : tracks_) {
+            if (t.filePath == utf8FilePath) {
+                t.isSkipped = skipped;
+                updated = true;
+                break;
+            }
+        }
+    }
+    if (updated) {
+        SaveIndex();
+    }
+    return updated;
 }
 
 std::string Library::SaveCoverBytes(const unsigned char* data, size_t size) {

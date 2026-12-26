@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
-#include <unordered_set>
+#include <unordered_map>
 #include <vector>
 
 class TextureCache;
@@ -15,7 +15,7 @@ struct ArtistPageFonts {
     ImFont* body = nullptr;
     ImFont* bold = nullptr;
     ImFont* header = nullptr;
-    ImFont* smallFont = nullptr;
+    ImFont* small = nullptr;
 };
 
 struct ArtistPageCallbacks {
@@ -23,7 +23,7 @@ struct ArtistPageCallbacks {
     std::function<void(const std::string& filePath, const std::vector<std::string>& contextPaths)> onPlayTrack;
     std::function<void(const std::vector<std::string>& allArtistPaths)> onPlayAll;
     std::function<void(const std::vector<std::string>& allArtistPaths)> onEnqueueAll;
-    std::function<void()> onSkipCurrent;
+    std::function<void(const std::string& filePath, bool newSkipped)> onToggleSkip;
 };
 
 class ArtistPage {
@@ -35,13 +35,14 @@ public:
     void Render(
         TextureCache& textures,
         const std::string& currentPlayingPath,
+        const std::vector<TrackItem>& allTracks,
+        const std::unordered_map<std::string, size_t>& pathToIndex,
         const ArtistPageFonts& fonts,
         const ArtistPageCallbacks& callbacks);
 
     bool IsOpen() const { return isOpen_; }
     const std::string& GetArtistName() const { return artistName_; }
     const std::string& GetArtistLower() const { return artistLower_; }
-    bool IsTrackSkipped(const std::string& filePath) const;
 
 private:
     struct ArtistAlbumGroup {
@@ -54,6 +55,7 @@ private:
         std::string countLabel;
     };
 
+    void SelectAlbum(int newIdx);
     void DrawCover(
         TextureCache& textures,
         const std::string& coverPath,
@@ -76,7 +78,15 @@ private:
     std::vector<ArtistAlbumGroup> albums_;
     std::vector<TrackItem> topTracks_;
     std::vector<std::string> allTrackPaths_;
-    std::unordered_set<std::string> skippedPaths_;
 
+    // Carousel & smooth animations
     int selectedAlbumIdx_ = 0;
+    float visualAlbumIndex_ = 0.0f;
+    std::vector<float> albumCardHoverAnim_;
+    std::vector<float> trackRowHoverAnim_;
+
+    // Remembered last selected track per album (key = album titleLower)
+    std::unordered_map<std::string, int> lastSelectedTrackByAlbum_;
+    bool pendingScrollToSelected_ = false;
+    float targetScrollY_ = 0.0f;
 };

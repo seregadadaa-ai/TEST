@@ -67,6 +67,8 @@ private:
     void EnqueueArtist(const std::string& artistLower);
     void PlayAlbumImmediately(const std::string& albumTitleLower, const std::string& artistLower);
     void PlayArtistImmediately(const std::string& artistLower);
+    void ToggleTrackSkipped(const std::string& utf8FilePath, bool newSkipped);
+    bool IsTrackSkipped(const std::string& utf8FilePath) const;
 
     std::string PickFolderDialog();
     void RevealInExplorer(const std::string& utf8FilePath);
@@ -107,6 +109,8 @@ private:
     std::string activeArtistLower_;
     std::string activeArtistDisplayName_;
     ArtistPage artistPage_;
+    std::unordered_map<std::string, int> lastSelectedAlbumTrackByKey_;
+    bool pendingAlbumDetailScroll_ = false;
 
     std::string searchText_;
     std::string searchLower_;

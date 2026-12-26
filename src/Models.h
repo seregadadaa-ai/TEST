@@ -24,6 +24,7 @@ struct TrackItem {
     uint64_t fileSizeBytes = 0;
     double durationSeconds = 0.0;
     int year = 0;
+    bool isSkipped = false;
 };
 
 struct AlbumItem {

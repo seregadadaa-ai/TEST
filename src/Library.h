@@ -31,6 +31,7 @@ public:
 
     void GetTracksSnapshot(std::vector<TrackItem>& out) const;
     bool RemoveTrack(const std::string& utf8FilePath);
+    bool SetTrackSkipped(const std::string& utf8FilePath, bool skipped);
 
     static std::vector<AlbumItem> BuildAlbums(const std::vector<TrackItem>& tracks);
 
